@@ -21,6 +21,7 @@ class AlarmService : Service() {
 
     private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -29,11 +30,22 @@ class AlarmService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        
+        isRunning.value = true
+
+        // Acquire WakeLock to keep CPU running
+        val powerManager = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        wakeLock = powerManager.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "WorkRestTracker::AlarmWakeLock")
+        wakeLock?.acquire(10 * 60 * 1000L /*10 minutes*/)
 
         startAlarm()
         showNotification()
         
         return START_STICKY
+    }
+    
+    companion object {
+        val isRunning = androidx.compose.runtime.mutableStateOf(false)
     }
 
     private fun startAlarm() {
@@ -76,25 +88,22 @@ class AlarmService : Service() {
             e.printStackTrace()
         }
     }
-
-    private fun showNotification() {
+        private fun showNotification() {
         val channelId = "work_rest_tracker_channel"
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 channelId,
                 "Work Goal Reached",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "Notifies when work target is reached"
-                setSound(null, null) 
+                setSound(null, null)
                 enableVibration(false)
             }
             notificationManager.createNotificationChannel(channel)
-        }
 
-        val fullScreenIntent = Intent(this, AlarmActivity::class.java).apply {
+            val fullScreenIntent = Intent(this, AlarmActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION
         }
         val fullScreenPendingIntent = android.app.PendingIntent.getActivity(
@@ -134,8 +143,16 @@ class AlarmService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        isRunning.value = false
         mediaPlayer?.stop()
         mediaPlayer?.release()
         vibrator?.cancel()
+        try {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
     }
 }

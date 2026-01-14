@@ -22,10 +22,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.deepakRtiwari.workresttracker.data.BreakInterval
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import java.util.Calendar
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Calendar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -39,6 +42,17 @@ fun InputScreen(
 ) {
     val context = LocalContext.current
 
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { /* Handle permission result */ }
+    )
+    
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            launcher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -48,6 +62,33 @@ fun InputScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
+
+            
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+                if (!alarmManager.canScheduleExactAlarms()) {
+                     Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text("⚠️ Permission Needed", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onErrorContainer)
+                            Text("Please allow 'Alarms & Reminders' to set precise alarms.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+                            Spacer(Modifier.height(8.dp))
+                            Button(
+                                onClick = {
+                                    val intent = android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                                        data = android.net.Uri.parse("package:${context.packageName}")
+                                    }
+                                    context.startActivity(intent)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                            ) { Text("Allow") }
+                        }
+                    }
+                }
+            }
+        
             Text(
                 text = "Plan Your Day",
                 style = MaterialTheme.typography.headlineMedium,
@@ -186,13 +227,25 @@ fun InputScreen(
         }
 
         item {
+            // Service Status Banner
+
+
             Spacer(Modifier.height(32.dp))
             Box(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
                 Button(
-                    onClick = onNavigateToTracker,
+                    onClick = {
+                        // Stop any existing service before stating new tracking
+                        if (com.deepakRtiwari.workresttracker.receiver.AlarmService.isRunning.value) {
+                             val stopIntent = android.content.Intent(context, com.deepakRtiwari.workresttracker.receiver.AlarmService::class.java).apply {
+                                action = "STOP"
+                            }
+                            context.startService(stopIntent)
+                        }
+                        onNavigateToTracker()
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp),
